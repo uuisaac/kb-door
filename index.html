@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>看板</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#1f5ed8">
+<style>body{margin:0;font:18px/1.6 system-ui;background:#eaf2fd;color:#16305c}p{padding:30vh 24px 0;text-align:center}</style></head><body><p id="m">正在打开…</p>
+<script>
+// 门口页：不经过谷歌登录。这个文件里没有任何内部数据，也没有口令。
+// 数据网址等授权后再填。
+// 口令只在扫码配对时进这台手机；看板页面和数字都凭口令去取，取到后存在这台手机里，下次先画旧的再更新。
+const EP='';
+const say=t=>{const m=document.getElementById('m');if(m)m.textContent=t};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const h=/^#k=([\w-]{32,})$/.exec(location.hash);if(h){store.set('k',h[1]);history.replaceState(null,'',location.pathname)}
+const K=h?h[1]:store.get('k');
+// 口令作废了：这台手机里存的页面和数字一起清掉，再回到「还没配对」。
+let gone=0;async function wipe(){if(gone)return;gone=1;store.del('k');store.del('page');
+  await new Promise(ok=>{try{const q=indexedDB.open('board',1);q.onupgradeneeded=()=>q.result.createObjectStore('t');q.onsuccess=()=>{const t=q.result.transaction('t','readwrite');t.objectStore('t').clear();t.oncomplete=t.onerror=ok};q.onerror=q.onblocked=ok}catch(e){ok()}});
+  location.replace(location.pathname)}
+async function ask(what,name){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),30000);
+  try{const r=await fetch(EP,{method:'POST',credentials:'omit',redirect:'follow',cache:'no-store',signal:c.signal,body:JSON.stringify({k:K,what,name})});
+    const j=await r.json();if(j.error==='口令'){await wipe();throw new Error('要重新配对')}return j}finally{clearTimeout(t)}}
+// 看板页面原来用 google.script.run 取数，这里换成凭口令取，页面本身一个字都不用改。
+const run=(ok,no)=>({withSuccessHandler:f=>run(f,no),withFailureHandler:f=>run(ok,f),getTab:n=>{ask('tab',n).then(r=>ok&&ok(r),e=>no&&no(e))}});
+window.google={script:{run:run()}};
+const draw=html=>{document.open();document.write(html);document.close()};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+(async()=>{
+  if(document.readyState==='loading')await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
+  if(!EP)return say('这个门口还没开，请稍等。');
+  if(!K)return say('这台手机还没配对。请在电脑上打开配对页，用这台手机扫一下码。');
+  const old=store.get('page');if(old)draw(old);
+  try{const r=await ask('page');if(!r.html)throw new Error(r.error||'没读到');store.set('page',r.html);if(!old)draw(r.html)}
+  catch(e){if(!old)say(e.message==='要重新配对'?'这台手机要重新配对，请再扫一次码。':'连不上，请看看有没有网，再打开一次。')}
+})();
+</script></body></html>
